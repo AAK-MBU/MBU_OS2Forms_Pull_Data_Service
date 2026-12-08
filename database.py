@@ -56,6 +56,41 @@ def get_form_metadata():
         connection.close()
 
 
+def get_existing_form_ids(form_type: str) -> set:
+    """
+    Henter form_id for de formularer af en given type, der allerede er hentet.
+
+    Datakilde: [RPA].[journalizing].[Forms] (kolonnerne form_id og form_type).
+
+    Args:
+        form_type (str): Formulartypen (OS2Forms webform_id).
+
+    Returns:
+        set: Mængden af form_id (uuid) i små bogstaver.
+
+    Raises:
+        pyodbc.Error: Hvis databasen ikke kan forespørges. Fejlen sendes videre,
+            så kalderen kan springe runden over i stedet for at hente alt igen.
+    """
+    connection = get_connection()
+    cursor = connection.cursor()
+
+    try:
+        cursor.execute(
+            """
+            SELECT [form_id]
+            FROM [RPA].[journalizing].[Forms]
+            WHERE [form_type] = ?
+            """,
+            (form_type,)
+        )
+        return {str(row[0]).lower() for row in cursor.fetchall() if row[0] is not None}
+
+    finally:
+        cursor.close()
+        connection.close()
+
+
 def execute_stored_procedure(connection_string: str, stored_procedure: str, params: Dict[str, Any]) -> Dict[str, Union[bool, str, Any]]:
     """
     Executes a stored procedure with the given parameters.

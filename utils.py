@@ -5,9 +5,30 @@ Utility functions for API calls and logging a heartbeat.
 import os
 import json
 import time
+from urllib.parse import urlparse
 from mbu_dev_shared_components.os2forms import forms
 from config import BASE_API_URL, FETCH_INTERVAL, HEARTBEAT_INTERVAL
-from database import log_event, execute_stored_procedure
+from database import log_event, execute_stored_procedure, get_existing_form_ids
+
+
+def form_id_from_url(form_url):
+    """
+    Udleder formularens uuid fra dens URL i OS2Forms' liste over indsendelser.
+
+    URL'en har formen ``.../webform_rest/{webform_id}/submission/{uuid}``.
+
+    Args:
+        form_url (str): Indsendelsens URL.
+
+    Returns:
+        str | None: Uuid'en i små bogstaver, eller None hvis URL'en ikke kan tolkes.
+    """
+    if not isinstance(form_url, str):
+        return None
+    segments = [segment for segment in urlparse(form_url).path.split('/') if segment]
+    if len(segments) < 2 or segments[-2] != 'submission':
+        return None
+    return segments[-1].lower()
 
 
 def fetch_data(form_type, form_source, destination_system, sp_pull_data, stop_event):
@@ -31,8 +52,20 @@ def fetch_data(form_type, form_source, destination_system, sp_pull_data, stop_ev
 
             log_event(f"Fetching data from: {form_type}", "INFO")
             if response.status_code == 200:
-                for form in forms_dict:
-                    form_url = forms_dict[form]
+                # OS2Forms returnerer en tom liste i stedet for et objekt, når der ingen indsendelser er.
+                form_urls = forms_dict.values() if isinstance(forms_dict, dict) else forms_dict
+                existing_form_ids = get_existing_form_ids(form_type)
+                new_form_urls = [
+                    form_url for form_url in form_urls
+                    if form_id_from_url(form_url) not in existing_form_ids
+                ]
+                log_event(
+                    f"{form_type}: {len(forms_dict)} indsendelser, "
+                    f"{len(new_form_urls)} nye hentes",
+                    "INFO"
+                )
+
+                for form_url in new_form_urls:
                     forms_response = forms.get_form(form_url, api_key)
                     form_sid = forms_response.json()['entity']['sid'][0]['value']
                     form_id = forms_response.json()['entity']['uuid'][0]['value']
